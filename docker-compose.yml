@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dispute-engine-postgres
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dispute_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dispute_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-disputes}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dispute_user} -d ${POSTGRES_DB:-disputes}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dispute-engine-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # Override DB_URL inside the Docker network to target the postgres service
+      DB_URL: postgresql://${POSTGRES_USER:-dispute_user}:${POSTGRES_PASSWORD:-dispute_pass}@postgres:5432/${POSTGRES_DB:-disputes}
+      INTERNAL_API_BASE_URL: http://127.0.0.1:8000
+    ports:
+      - "${APP_PORT:-8000}:8000"
+
+volumes:
+  pgdata:
+    driver: local
